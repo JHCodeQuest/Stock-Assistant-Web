@@ -274,13 +274,15 @@ describe('protected routes', () => {
   test('signed-out nav shows only public links', () => {
     renderApp('/login');
     const links = within(nav()).getAllByRole('link').map((a) => a.textContent);
-    expect(links).toEqual(['Dashboard', 'Inventory', 'Login']);
+    expect(links).toEqual(['Login']);
   });
 
   test('signed-in nav shows the member links', async () => {
     signIn();
     renderApp('/');
-    expect(await within(nav()).findByRole('link', { name: 'Find Items' })).toBeInTheDocument();
+    expect(await within(nav()).findByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(within(nav()).getByRole('link', { name: 'Inventory' })).toBeInTheDocument();
+    expect(within(nav()).getByRole('link', { name: 'Find Items' })).toBeInTheDocument();
     expect(within(nav()).getByRole('link', { name: 'Warehouse' })).toBeInTheDocument();
     expect(within(nav()).getByRole('link', { name: '+ Add Item' })).toBeInTheDocument();
   });

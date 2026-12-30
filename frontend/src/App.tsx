@@ -35,20 +35,20 @@ const AppShell: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4">
           <div className="flex justify-between h-16">
             <div className="flex space-x-8">
-              <Link
-                to="/"
-                className="inline-flex items-center px-1 pt-1 text-gray-900 hover:text-gray-600"
-              >
-                Dashboard
-              </Link>
-              <Link
-                to="/inventory"
-                className="inline-flex items-center px-1 pt-1 text-gray-900 hover:text-gray-600"
-              >
-                Inventory
-              </Link>
               {user && (
                 <>
+                  <Link
+                    to="/"
+                    className="inline-flex items-center px-1 pt-1 text-gray-900 hover:text-gray-600"
+                  >
+                    Dashboard
+                  </Link>
+                  <Link
+                    to="/inventory"
+                    className="inline-flex items-center px-1 pt-1 text-gray-900 hover:text-gray-600"
+                  >
+                    Inventory
+                  </Link>
                   <Link
                     to="/find-items"
                     className="inline-flex items-center px-1 pt-1 text-blue-600 hover:text-blue-800"
