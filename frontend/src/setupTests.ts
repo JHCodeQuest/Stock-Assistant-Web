@@ -7,6 +7,7 @@ import '@testing-library/jest-dom';
 
 jest.mock('@tensorflow/tfjs', () => ({
   ready: () => Promise.resolve(),
+  setBackend: () => Promise.resolve(true),
 }));
 
 jest.mock('@tensorflow-models/mobilenet', () => ({

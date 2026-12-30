@@ -243,7 +243,7 @@ describe('protected routes', () => {
     expect(await within(screen.getByRole('main')).findByRole('heading', { name: heading })).toBeInTheDocument();
     expect(currentPath()).toBe(route);
     if (route === '/image-search') {
-      expect(await screen.findByText(/AI model ready/)).toBeInTheDocument();
+      expect(await screen.findByText(/loads when you upload your first photo/i)).toBeInTheDocument();
     }
   });
 
@@ -380,10 +380,10 @@ describe('inventory image URLs', () => {
       return image;
     });
     const { user } = renderApp('/image-search');
-    expect(await screen.findByText(/AI model ready/)).toBeInTheDocument();
     await waitFor(() => expect(mockGetInventory).toHaveBeenCalled());
     await user.upload(screen.getByLabelText(/Click or drag to upload/),
       new File(['photo'], 'bolt.png', { type: 'image/png' }));
+    expect(await screen.findByText(/AI model ready/)).toBeInTheDocument();
     const thumbnail = await screen.findByRole('img', { name: item.name });
     expect(thumbnail).toHaveAttribute('src', apiOrigin + '/uploads/images/bolt.png');
     await user.click(thumbnail);

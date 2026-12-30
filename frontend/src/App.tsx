@@ -1,9 +1,10 @@
 import React, { Suspense } from 'react';
-import { Routes, Route, Link, Navigate, Outlet } from 'react-router-dom';
+import { Routes, Route, Link, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { isDemoMode } from './services/demo';
 import { ToastProvider } from './components/common/ToastProvider';
 import { Spinner } from './components/common/Loading';
+import RouteErrorBoundary from './components/common/RouteErrorBoundary';
 import DashboardPage from './pages/DashboardPage';
 import LandingPage from './pages/LandingPage';
 import InventoryPage from './pages/InventoryPage';
@@ -35,6 +36,7 @@ const RouteFallback: React.FC = () => (
 
 const AppShell: React.FC = () => {
   const { user, logout } = useAuth();
+  const location = useLocation();
   const devModeActive = Boolean(user) && isDemoMode();
 
   return (
@@ -129,6 +131,7 @@ const AppShell: React.FC = () => {
       </nav>
 
       <main>
+        <RouteErrorBoundary key={location.pathname}>
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<HomeRoute />} />
@@ -145,6 +148,7 @@ const AppShell: React.FC = () => {
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>
+        </RouteErrorBoundary>
       </main>
     </div>
   );

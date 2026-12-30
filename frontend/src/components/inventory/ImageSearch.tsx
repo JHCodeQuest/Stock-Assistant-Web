@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import type { MobileNet } from '@tensorflow-models/mobilenet';
 import { resolveImageUrl } from '../../services/urls';
 import { loadMobileNet } from '../../services/mobilenet';
@@ -114,6 +114,7 @@ const ImageSearch: React.FC = () => {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isModelLoading, setIsModelLoading] = useState(false);
   const [modelReady, setModelReady] = useState(false);
+  const [modelFailed, setModelFailed] = useState(false);
   const [matchedItems, setMatchedItems] = useState<ScoredInventoryItem[]>([]);
   const [matchMessage, setMatchMessage] = useState('');
   const [detectedLabels, setDetectedLabels] = useState<string[]>([]);
@@ -122,28 +123,25 @@ const ImageSearch: React.FC = () => {
 
   const { data: inventory, error: inventoryError, refetch: retryInventory } = useInventory();
 
-  useEffect(() => {
-    let cancelled = false;
-    const initModel = async () => {
-      try {
-        setIsModelLoading(true);
-        const model = await loadMobileNet();
-        if (!cancelled) {
-          modelRef.current = model;
-          setModelReady(true);
-        }
-      } catch (error) {
-        console.error('Failed to load AI model:', error);
-        if (!cancelled) setModelReady(false);
-      } finally {
-        if (!cancelled) setIsModelLoading(false);
-      }
-    };
-    initModel();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // The model (~14MB + GPU warm-up) loads on the first upload, not on page open,
+  // so opening Image Search never freezes the app.
+  const ensureModel = async (): Promise<MobileNet | null> => {
+    if (modelRef.current) return modelRef.current;
+    setIsModelLoading(true);
+    try {
+      const model = await loadMobileNet();
+      modelRef.current = model;
+      setModelReady(true);
+      setModelFailed(false);
+      return model;
+    } catch (error) {
+      console.error('Failed to load AI model:', error);
+      setModelFailed(true);
+      return null;
+    } finally {
+      setIsModelLoading(false);
+    }
+  };
 
   const classifyImage = async (imgElement: HTMLImageElement): Promise<string[]> => {
     if (!modelRef.current) return [];
@@ -178,7 +176,8 @@ const ImageSearch: React.FC = () => {
     try {
       let searchTerms: string[] = [];
 
-      if (modelReady && imageData) {
+      const model = imageData ? await ensureModel() : null;
+      if (model && imageData) {
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.src = imageData;
@@ -260,7 +259,19 @@ const ImageSearch: React.FC = () => {
 
       {isModelLoading && (
         <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
-          <p className="text-blue-700">🤖 Loading AI model...</p>
+          <p className="text-blue-700">🤖 Loading AI model (first use only)...</p>
+        </div>
+      )}
+
+      {!isModelLoading && !modelReady && !modelFailed && (
+        <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 mb-6">
+          <p className="text-gray-700">The AI model loads when you upload your first photo.</p>
+        </div>
+      )}
+
+      {modelFailed && (
+        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
+          <p className="text-yellow-800">AI model unavailable on this device. Matching by file name instead.</p>
         </div>
       )}
 
