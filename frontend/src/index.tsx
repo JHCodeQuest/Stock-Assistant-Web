@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
+import { getRouterBasename } from './services/router';
 import './index.css';
 
 window.addEventListener('error', (event) => {
@@ -29,7 +30,7 @@ const root = ReactDOM.createRoot(
 root.render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <BrowserRouter basename={getRouterBasename(window.location.pathname)}>
         <App />
       </BrowserRouter>
     </QueryClientProvider>

@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import { login, register, getInventory } from './services/api';
+import { getRouterBasename } from './services/router';
 
 jest.mock('axios', () => jest.requireActual('axios/dist/node/axios.cjs'));
 
@@ -205,7 +206,6 @@ describe('logout', () => {
 });
 
 const protectedRoutes = [
-  ['/', 'Dashboard'],
   ['/inventory', 'Inventory'],
   ['/find-items', 'Find Items'],
   ['/warehouse', 'Warehouse Query'],
@@ -215,6 +215,21 @@ const protectedRoutes = [
 ];
 
 describe('protected routes', () => {
+  test('/ shows the landing page when signed out without fetching inventory', async () => {
+    renderApp('/');
+    expect(await screen.findByRole('heading', { name: 'AI Stock Assistant' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login');
+    expect(currentPath()).toBe('/');
+    expect(mockGetInventory).not.toHaveBeenCalled();
+  });
+
+  test('/ renders Dashboard with a session token', async () => {
+    signIn();
+    renderApp('/');
+    expect(await within(screen.getByRole('main')).findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(currentPath()).toBe('/');
+  });
+
   test.each(protectedRoutes)('%s redirects to login when signed out', async (route) => {
     renderApp(route);
     expect(await screen.findByRole('heading', { name: 'Login' })).toBeInTheDocument();
@@ -274,7 +289,7 @@ describe('protected routes', () => {
   test('signed-out nav shows only public links', () => {
     renderApp('/login');
     const links = within(nav()).getAllByRole('link').map((a) => a.textContent);
-    expect(links).toEqual(['Login']);
+    expect(links).toEqual(['AI Stock Assistant', 'Login']);
   });
 
   test('signed-in nav shows the member links', async () => {
@@ -293,7 +308,13 @@ describe('protected routes', () => {
     expect(screen.getByRole('link', { name: 'Go to Dashboard' })).toHaveAttribute('href', '/');
   });
 
-  test.todo('#1 serves routes under the GitHub Pages basename');
+  test('serves routes under the GitHub Pages basename', () => {
+    expect(getRouterBasename('/Stock-Assistant-Web')).toBe('/Stock-Assistant-Web');
+    expect(getRouterBasename('/Stock-Assistant-Web/')).toBe('/Stock-Assistant-Web');
+    expect(getRouterBasename('/Stock-Assistant-Web/login')).toBe('/Stock-Assistant-Web');
+    expect(getRouterBasename('/')).toBe('/');
+    expect(getRouterBasename('/login')).toBe('/');
+  });
 });
 
 describe('inventory image URLs', () => {

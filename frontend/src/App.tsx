@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './components/common/ToastProvider';
 import { Spinner } from './components/common/Loading';
 import DashboardPage from './pages/DashboardPage';
+import LandingPage from './pages/LandingPage';
 import InventoryPage from './pages/InventoryPage';
 import FindItemsPage from './pages/FindItemsPage';
 import WarehouseQueryPage from './pages/WarehouseQueryPage';
@@ -18,6 +19,11 @@ const AddInventoryForm = React.lazy(() => import('./components/inventory/AddInve
 const ProtectedRoute: React.FC = () => {
   const { token } = useAuth();
   return token ? <Outlet /> : <Navigate to="/login" replace />;
+};
+
+const HomeRoute: React.FC = () => {
+  const { token } = useAuth();
+  return token ? <DashboardPage /> : <LandingPage />;
 };
 
 const RouteFallback: React.FC = () => (
@@ -35,7 +41,7 @@ const AppShell: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4">
           <div className="flex justify-between h-16">
             <div className="flex space-x-8">
-              {user && (
+              {user ? (
                 <>
                   <Link
                     to="/"
@@ -74,6 +80,13 @@ const AppShell: React.FC = () => {
                     + Add Item
                   </Link>
                 </>
+              ) : (
+                <Link
+                  to="/"
+                  className="inline-flex items-center px-1 pt-1 font-semibold text-gray-900 hover:text-gray-600"
+                >
+                  AI Stock Assistant
+                </Link>
               )}
             </div>
             <div className="flex items-center space-x-4">
@@ -108,8 +121,8 @@ const AppShell: React.FC = () => {
       <main>
         <Suspense fallback={<RouteFallback />}>
           <Routes>
+            <Route path="/" element={<HomeRoute />} />
             <Route element={<ProtectedRoute />}>
-              <Route path="/" element={<DashboardPage />} />
               <Route path="/inventory" element={<InventoryPage />} />
               <Route path="/find-items" element={<FindItemsPage />} />
               <Route path="/image-search" element={<ImageSearch />} />
