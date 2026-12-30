@@ -1,4 +1,15 @@
 import axios from 'axios';
+import {
+  demoAddInventory,
+  demoAdjustStock,
+  demoGetInventory,
+  demoGetInventoryHistory,
+  demoGetInventoryMetrics,
+  demoGetLowStockItems,
+  demoSearchInventory,
+  demoUploadImage,
+  isDemoMode,
+} from './demo';
 import { clearSession } from './session';
 import { API_URL, resolveImageUrl } from './urls';
 import type {
@@ -47,6 +58,7 @@ export const register = (userData: RegisterPayload) =>
   api.post<AuthResponse>('/auth/register', userData);
 
 export const uploadImage = async (file: File): Promise<string> => {
+  if (isDemoMode()) return demoUploadImage(file);
   const formData = new FormData();
   formData.append('image', file);
   const response = await api.post<{ url: string }>('/upload', formData, {
@@ -56,26 +68,35 @@ export const uploadImage = async (file: File): Promise<string> => {
 };
 
 // Inventory endpoints
-export const getInventory = () => api.get<InventoryItem[]>('/inventory');
+export const getInventory = () =>
+  isDemoMode() ? demoGetInventory() : api.get<InventoryItem[]>('/inventory');
 
 export const searchInventory = (query: string) =>
-  api.get<SearchInventoryResponse>(`/inventory/search?query=${encodeURIComponent(query)}`);
+  isDemoMode()
+    ? demoSearchInventory(query)
+    : api.get<SearchInventoryResponse>(`/inventory/search?query=${encodeURIComponent(query)}`);
 
 export const matchImage = (filename: string) =>
   api.post<MatchImageResponse>('/inventory/match-image', { filename });
 
 export const addInventory = (item: AddInventoryPayload) =>
-  api.post<InventoryItem>('/inventory/add', item);
+  isDemoMode() ? demoAddInventory(item) : api.post<InventoryItem>('/inventory/add', item);
 
 export const adjustStock = (adjustmentData: AdjustStockPayload) =>
-  api.post<AdjustStockResponse>('/inventory/adjust', adjustmentData);
+  isDemoMode()
+    ? demoAdjustStock(adjustmentData)
+    : api.post<AdjustStockResponse>('/inventory/adjust', adjustmentData);
 
 export const getInventoryHistory = (productId: string | number) =>
-  api.get<InventoryHistoryEntry[]>(`/inventory/history/${productId}`);
+  isDemoMode()
+    ? demoGetInventoryHistory(productId)
+    : api.get<InventoryHistoryEntry[]>(`/inventory/history/${productId}`);
 
-export const getLowStockItems = () => api.get<InventoryItem[]>('/inventory/low-stock');
+export const getLowStockItems = () =>
+  isDemoMode() ? demoGetLowStockItems() : api.get<InventoryItem[]>('/inventory/low-stock');
 
 // Dashboard metrics
-export const getInventoryMetrics = () => api.get<DashboardMetrics>('/dashboard/metrics');
+export const getInventoryMetrics = () =>
+  isDemoMode() ? demoGetInventoryMetrics() : api.get<DashboardMetrics>('/dashboard/metrics');
 
 export default api;

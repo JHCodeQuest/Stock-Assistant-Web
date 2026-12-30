@@ -308,6 +308,20 @@ describe('protected routes', () => {
     expect(screen.getByRole('link', { name: 'Go to Dashboard' })).toHaveAttribute('href', '/');
   });
 
+  test('Try Live Demo enters demo mode from the landing page and Logout exits it', async () => {
+    const { user } = renderApp('/');
+    await user.click(await screen.findByRole('button', { name: 'Try Live Demo' }));
+
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/Demo Mode/);
+    expect(sessionStorage.getItem('demo_mode')).toBe('true');
+    expect(within(nav()).getByRole('link', { name: 'Demo Manager' })).toBeInTheDocument();
+
+    await user.click(within(nav()).getByRole('button', { name: 'Logout' }));
+    expect(sessionStorage.getItem('demo_mode')).toBeNull();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   test('serves routes under the GitHub Pages basename', () => {
     expect(getRouterBasename('/Stock-Assistant-Web')).toBe('/Stock-Assistant-Web');
     expect(getRouterBasename('/Stock-Assistant-Web/')).toBe('/Stock-Assistant-Web');

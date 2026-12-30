@@ -1,5 +1,6 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { startDemoSession } from '../services/demo';
 
 const features = [
   {
@@ -20,6 +21,13 @@ const features = [
 ];
 
 const LandingPage: React.FC = () => {
+  const navigate = useNavigate();
+
+  const handleDemoLogin = () => {
+    startDemoSession();
+    navigate('/');
+  };
+
   return (
     <div className="max-w-6xl mx-auto px-4 py-16">
       <section className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8 md:p-14 text-center">
@@ -33,6 +41,13 @@ const LandingPage: React.FC = () => {
           Manage warehouse stock, track Isle-Row-Shelf locations, and identify items from photos with built-in AI image recognition.
         </p>
         <div className="flex flex-col sm:flex-row justify-center gap-4">
+          <button
+            type="button"
+            onClick={handleDemoLogin}
+            className="inline-flex justify-center items-center px-6 py-3 rounded-lg bg-green-600 text-white font-medium hover:bg-green-700 transition-colors"
+          >
+            Try Live Demo
+          </button>
           <Link
             to="/login"
             className="inline-flex justify-center items-center px-6 py-3 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 transition-colors"
