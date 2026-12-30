@@ -1,11 +1,12 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import path from 'path';
-import { createUploadRouter } from '../src/middleware/upload';
+import pool from '../src/config/database';
+import { createUploadRouter } from '../src/routes/upload.routes';
 
 let directory: string;
 const app = express();
@@ -18,7 +19,14 @@ beforeAll(async () => {
   app.use(createUploadRouter(directory));
 });
 
+beforeEach(() => {
+  vi.spyOn(pool, 'query').mockResolvedValue({
+    rows: [{ id: 42, email: 'ada.tester@example.com', role: 'staff' }],
+  } as never);
+});
+
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   for (const name of await readdir(directory)) await rm(path.join(directory, name));
@@ -41,6 +49,32 @@ describe('upload authentication', () => {
       .attach('image', png, 'test.png');
     expect(res.status).toBe(401);
     expect(await readdir(directory)).toEqual([]);
+  });
+
+  it('rejects deleted users without storing files', async () => {
+    vi.mocked(pool.query).mockResolvedValueOnce({ rows: [] } as never);
+    const res = await upload().attach('image', png, 'test.png');
+    expect(res.status).toBe(401);
+    expect(await readdir(directory)).toEqual([]);
+  });
+
+  it.each(['viewer', 'user'])('rejects %s role uploads with 403 without storing files', async (role) => {
+    vi.mocked(pool.query).mockResolvedValueOnce({
+      rows: [{ id: 42, email: 'ada.tester@example.com', role }],
+    } as never);
+    const res = await upload().attach('image', png, 'test.png');
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: 'Forbidden' });
+    expect(await readdir(directory)).toEqual([]);
+  });
+
+  it('allows admin role uploads', async () => {
+    vi.mocked(pool.query).mockResolvedValueOnce({
+      rows: [{ id: 42, email: 'ada.tester@example.com', role: 'admin' }],
+    } as never);
+    const res = await upload().attach('image', png, { filename: 'admin.png', contentType: 'image/png' });
+    expect(res.status).toBe(200);
+    expect(res.body.url).toMatch(/^\/uploads\/images\/[a-f0-9-]+\.png$/);
   });
 });
 
@@ -175,5 +209,17 @@ describe('production permanent storage', () => {
     expect(res.status).toBe(503);
     expect(res.body).toEqual({ error: 'Image storage is unavailable. Please try again later.' });
     expect(await readdir(directory)).toEqual([]);
+  });
+});
+
+describe('upload rate limiting', () => {
+  it('allows 20 uploads in a window and returns 429 on the 21st', async () => {
+    for (let i = 0; i < 20; i++) {
+      const res = await upload().attach('image', png, { filename: `test-${i}.png`, contentType: 'image/png' });
+      expect(res.status).toBe(200);
+    }
+    const blocked = await upload().attach('image', png, { filename: 'test-21.png', contentType: 'image/png' });
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toEqual({ error: 'Too many uploads. Try again in 15 minutes.' });
   });
 });

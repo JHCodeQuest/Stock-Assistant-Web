@@ -1,10 +1,9 @@
 import { beforeEach, vi } from 'vitest';
 
-import { loginStore, registrationStore } from '../src/middleware/auth-rate-limit';
+import { resetRateLimitStores } from '../src/middleware/auth-rate-limit';
 
 beforeEach(async () => {
-  await loginStore.resetAll();
-  await registrationStore.resetAll();
+  await resetRateLimitStores();
 });
 
 // Runs before every test file, before the app is imported. dotenv never overrides variables
@@ -23,7 +22,7 @@ if (!databaseName.toLowerCase().includes('test')) {
 
 process.env.DATABASE_URL = testDatabaseUrl;
 process.env.DATABASE_SSL = 'false';
-process.env.JWT_SECRET = 'test-only-jwt-secret';
+process.env.JWT_SECRET = 'test-only-jwt-secret-at-least-32-chars';
 process.env.RESEND_API_KEY = '';
 process.env.REGISTRATION_INVITE_CODE = 'test-only-invite';
 

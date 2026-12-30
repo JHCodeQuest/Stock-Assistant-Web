@@ -5,11 +5,15 @@ dotenv.config();
 
 // Hosted databases' external URLs (Render, Neon, Supabase) need TLS; local and Render-internal
 // hosts don't. DATABASE_SSL=true or false overrides the guess.
-const sslSetting = () => {
-  if (process.env.DATABASE_SSL === 'true') return { rejectUnauthorized: false };
+export const sslSetting = () => {
   if (process.env.DATABASE_SSL === 'false') return false;
   const url = process.env.DATABASE_URL || '';
-  return /sslmode=require|render\.com|neon\.tech|supabase\.co/.test(url) ? { rejectUnauthorized: false } : false;
+  const useSsl =
+    process.env.DATABASE_SSL === 'true' ||
+    /sslmode=require|render\.com|neon\.tech|supabase\.co/.test(url);
+  if (!useSsl) return false;
+  const ca = process.env.DATABASE_SSL_CA?.trim().replace(/\\n/g, '\n');
+  return ca ? { rejectUnauthorized: true, ca } : { rejectUnauthorized: true };
 };
 
 const pool = new Pool({
@@ -150,9 +154,13 @@ export const initDatabase = async () => {
 };
 
 export const cleanupOldHistory = async (daysToKeep: number = 30) => {
+  if (!Number.isInteger(daysToKeep) || daysToKeep <= 0) {
+    throw new Error('daysToKeep must be a positive integer');
+  }
   try {
     const result = await pool.query(
-      `DELETE FROM inventory_history WHERE created_at < NOW() - INTERVAL '${daysToKeep} days'`
+      `DELETE FROM inventory_history WHERE created_at < NOW() - ($1 * INTERVAL '1 day')`,
+      [daysToKeep]
     );
     if (result.rowCount && result.rowCount > 0) {
       console.log(`Cleaned up ${result.rowCount} old history records`);
@@ -162,7 +170,18 @@ export const cleanupOldHistory = async (daysToKeep: number = 30) => {
   }
 };
 
-// unref: the open server keeps the process alive, so this timer alone shouldn't (it would hang tests).
-setInterval(() => cleanupOldHistory(30), 24 * 60 * 60 * 1000).unref();
+let historyCleanupTimer: NodeJS.Timeout | undefined;
+
+export const startHistoryCleanupScheduler = (
+  intervalMs: number = 24 * 60 * 60 * 1000,
+  daysToKeep: number = 30
+): NodeJS.Timeout => {
+  if (!historyCleanupTimer) {
+    // unref: the open server keeps the process alive, so this timer alone shouldn't.
+    historyCleanupTimer = setInterval(() => cleanupOldHistory(daysToKeep), intervalMs);
+    historyCleanupTimer.unref();
+  }
+  return historyCleanupTimer;
+};
 
 export default pool;

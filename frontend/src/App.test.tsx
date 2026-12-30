@@ -285,10 +285,10 @@ describe('protected routes', () => {
     expect(within(nav()).getByRole('link', { name: '+ Add Item' })).toBeInTheDocument();
   });
 
-  test('an unknown path renders no page', () => {
-    jest.spyOn(console, 'warn').mockImplementation(() => {});
+  test('an unknown path renders the not found fallback page', () => {
     renderApp('/no-such-page');
-    expect(screen.getByRole('main')).toBeEmptyDOMElement();
+    expect(screen.getByRole('heading', { name: 'Page Not Found' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to Dashboard' })).toHaveAttribute('href', '/');
   });
 
   test.todo('#1 serves routes under the GitHub Pages basename');

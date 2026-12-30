@@ -8,11 +8,11 @@ import { addItem, addSampleItems, sampleItems, inventoryAuthorization } from './
 
 useTestDatabase();
 
-// Stock history now references the signed-in user. Each test gets a real author row.
+// Stock history now references the signed-in user. Each test gets a real admin author row.
 beforeEach(async () => {
   await pool.query(
-    'INSERT INTO users (id, email, password_hash, name) VALUES ($1, $2, $3, $4)',
-    [42, 'ada.tester@example.com', 'unused-test-only-hash', 'Ada Tester']
+    'INSERT INTO users (id, email, password_hash, name, role) VALUES ($1, $2, $3, $4, $5)',
+    [42, 'ada.tester@example.com', 'unused-test-only-hash', 'Ada Tester', 'admin']
   );
 });
 
@@ -49,6 +49,59 @@ describe('inventory authentication', () => {
     expect(res.status).toBe(401);
     expect(res.body).toEqual({ error: 'Invalid token' });
   });
+
+  it('rejects a deleted user token with 401', async () => {
+    await pool.query('DELETE FROM users WHERE id = 42');
+    const res = await request(app)
+      .get('/api/inventory')
+      .set('Authorization', inventoryAuthorization());
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: 'Invalid token' });
+  });
+});
+
+describe('inventory authorization (RBAC)', () => {
+  const tokenForUser = (id: number, email: string) =>
+    `Bearer ${jwt.sign({ id, email }, process.env.JWT_SECRET!, { expiresIn: '1h' })}`;
+
+  it('rejects non-admin (staff) on POST /api/inventory/add with 403', async () => {
+    await pool.query(
+      'INSERT INTO users (id, email, password_hash, name, role) VALUES ($1, $2, $3, $4, $5)',
+      [43, 'staff@example.com', 'unused-test-only-hash', 'Staff User', 'staff']
+    );
+    const res = await request(app)
+      .post('/api/inventory/add')
+      .set('Authorization', tokenForUser(43, 'staff@example.com'))
+      .send(sampleItems[0]);
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: 'Forbidden' });
+    const result = await pool.query('SELECT COUNT(*)::int AS count FROM inventory');
+    expect(result.rows[0].count).toBe(0);
+  });
+
+  it('allows staff and rejects viewer on POST /api/inventory/adjust', async () => {
+    const item = await addItem(sampleItems[1]);
+    await pool.query(
+      'INSERT INTO users (id, email, password_hash, name, role) VALUES ($1, $2, $3, $4, $5), ($6, $7, $8, $9, $10)',
+      [43, 'staff@example.com', 'unused-test-only-hash', 'Staff User', 'staff',
+        44, 'viewer@example.com', 'unused-test-only-hash', 'Viewer User', 'viewer']
+    );
+
+    const staffRes = await request(app)
+      .post('/api/inventory/adjust')
+      .set('Authorization', tokenForUser(43, 'staff@example.com'))
+      .send({ productId: item.id, adjustmentType: 'add', quantity: 5 });
+    expect(staffRes.status).toBe(200);
+    expect(staffRes.body).toMatchObject({ previousQuantity: 20, newQuantity: 25 });
+
+    const viewerRes = await request(app)
+      .post('/api/inventory/adjust')
+      .set('Authorization', tokenForUser(44, 'viewer@example.com'))
+      .send({ productId: item.id, adjustmentType: 'add', quantity: 5 });
+    expect(viewerRes.status).toBe(403);
+    expect(viewerRes.body).toEqual({ error: 'Forbidden' });
+  });
 });
 
 describe('POST /api/inventory/add', () => {
@@ -79,6 +132,7 @@ describe('POST /api/inventory/add', () => {
     { unit_price: -1 }, { unit_price: 1.234 }, { unit_price: '5' },
     { category: 'x'.repeat(51) }, { location: 'x'.repeat(16) },
     { description: 'x'.repeat(501) }, { image_url: 'javascript:alert(1)' },
+    { image_url: 'http://evil.example/x.png' }, { image_url: 'https://evil.example/x.png' },
     { image_url: { url: 'https://example.com/image.jpg' } },
   ])('rejects invalid inventory input without creating stock: %j', async (invalid) => {
     const res = await request(app).post('/api/inventory/add')
@@ -220,15 +274,15 @@ describe('POST /api/inventory/adjust', () => {
 
   it('rolls back the stock update if inserting its history fails, then accepts the next adjustment', async () => {
     const item = await addItem(sampleItems[1]);
-    // A validly signed token for a missing author forces the history foreign-key insert to fail.
-    await pool.query('DELETE FROM users WHERE id = 42');
-    const failed = await adjust({ productId: item.id, adjustmentType: 'add', quantity: 5 });
-    expect(failed.status).toBe(500);
-    expect((await pool.query('SELECT quantity FROM inventory WHERE id = $1', [item.id])).rows[0].quantity).toBe(20);
-    expect((await pool.query('SELECT COUNT(*)::int AS count FROM inventory_history')).rows[0].count).toBe(0);
-    await pool.query(
-      "INSERT INTO users (id, email, password_hash, name) VALUES (42, 'ada.tester@example.com', 'unused', 'Ada Tester')"
-    );
+    await pool.query('ALTER TABLE inventory_history ADD CONSTRAINT fail_history_insert CHECK (false) NOT VALID');
+    try {
+      const failed = await adjust({ productId: item.id, adjustmentType: 'add', quantity: 5 });
+      expect(failed.status).toBe(500);
+      expect((await pool.query('SELECT quantity FROM inventory WHERE id = $1', [item.id])).rows[0].quantity).toBe(20);
+      expect((await pool.query('SELECT COUNT(*)::int AS count FROM inventory_history')).rows[0].count).toBe(0);
+    } finally {
+      await pool.query('ALTER TABLE inventory_history DROP CONSTRAINT IF EXISTS fail_history_insert');
+    }
     const success = await adjust({ productId: item.id, adjustmentType: 'add', quantity: 5 });
     expect(success.status).toBe(200);
     expect(success.body).toMatchObject({ previousQuantity: 20, newQuantity: 25 });
@@ -285,6 +339,15 @@ describe('GET /api/inventory/history/:productId', () => {
       expect.objectContaining({ product_id: bolt.id, adjustment_type: 'add', quantity: 10, previous_quantity: 500, reason: 'Restock' }),
       expect.objectContaining({ product_id: bolt.id, adjustment_type: 'remove', quantity: 5, previous_quantity: 510, reason: 'Damaged' }),
     ]));
+  });
+
+  it.each(['abc', '-1', '0', '99999999999'])('rejects invalid productId %s with 400', async (invalidId) => {
+    const res = await request(app)
+      .get(`/api/inventory/history/${invalidId}`)
+      .set('Authorization', inventoryAuthorization());
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Invalid request parameters');
   });
 });
 
@@ -351,6 +414,18 @@ describe('GET /api/inventory/search', () => {
     const res = await search('\\%_');
     expect(res.status).toBe(200);
     expect(res.body.results.map((item: { id: number }) => item.id)).toEqual([literal.id]);
+  });
+
+  it('rejects overly long or non-string search queries with 400', async () => {
+    const tooLong = await search('a'.repeat(101));
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.body.error).toBe('Invalid query parameters');
+
+    const repeated = await request(app)
+      .get('/api/inventory/search?query=bolt&query=nut')
+      .set('Authorization', inventoryAuthorization());
+    expect(repeated.status).toBe(400);
+    expect(repeated.body.error).toBe('Invalid query parameters');
   });
 });
 

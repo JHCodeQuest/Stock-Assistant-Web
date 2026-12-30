@@ -4,26 +4,29 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import dotenv from 'dotenv';
 
-import { createUploadRouter } from './middleware/upload';
+import { createUploadRouter } from './routes/upload.routes';
+import { apiLimiter } from './middleware/auth-rate-limit';
 import authRoutes from './routes/auth.routes';
+import dashboardRoutes from './routes/dashboard.routes';
 import inventoryRoutes from './routes/inventory.routes';
-import pool, { checkDatabase, isDatabaseReady } from './config/database';
+import { checkDatabase, isDatabaseReady } from './config/database';
 
 dotenv.config();
 
-export const allowedOrigins = [
-  'http://localhost:3000',
-  'http://localhost:5173',
+export const getAllowedOrigins = (): string[] => [
+  ...(process.env.NODE_ENV !== 'production' ? ['http://localhost:3000', 'http://localhost:5173'] : []),
   'https://jhcodequest.github.io',
-  process.env.FRONTEND_URL
+  process.env.FRONTEND_URL,
 ].filter(Boolean) as string[];
+
+export const allowedOrigins = getAllowedOrigins();
 
 // Restrict API requests to the configured frontend origins.
 export const checkOrigin = (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-  if (!origin || allowedOrigins.includes(origin)) {
+  if (!origin || getAllowedOrigins().includes(origin)) {
     callback(null, true);
   } else {
-    callback(new Error('Not allowed by CORS'));
+    callback(null, false);
   }
 };
 
@@ -41,6 +44,7 @@ app.use(cors({
 // Request logs drown out test output; Vitest sets NODE_ENV=test.
 if (process.env.NODE_ENV !== 'test') app.use(morgan('dev'));
 app.use(express.json());
+app.use('/api', apiLimiter);
 app.use(createUploadRouter());
 
 app.get('/', (req: Request, res: Response) => {
@@ -69,25 +73,7 @@ app.use('/api', (req: Request, res: Response, next: NextFunction) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/inventory', inventoryRoutes);
-
-app.get('/api/dashboard/metrics', async (req: Request, res: Response) => {
-  try {
-    const totalResult = await pool.query('SELECT COUNT(*) as count FROM inventory');
-    const lowStockResult = await pool.query('SELECT COUNT(*) as count FROM inventory WHERE quantity <= min_stock_level');
-    const outOfStockResult = await pool.query('SELECT COUNT(*) as count FROM inventory WHERE quantity = 0');
-
-    res.json({
-      totalProducts: parseInt(totalResult.rows[0].count),
-      lowStockItems: parseInt(lowStockResult.rows[0].count),
-      outOfStockItems: parseInt(outOfStockResult.rows[0].count),
-      totalValue: 0,
-      recentTransactions: 0
-    });
-  } catch (error) {
-    console.error('Error fetching dashboard metrics:', error);
-    res.status(500).json({ error: 'Failed to fetch inventory metrics' });
-  }
-});
+app.use('/api/dashboard', dashboardRoutes);
 
 app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
   console.error(err.stack);

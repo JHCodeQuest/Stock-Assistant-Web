@@ -1,16 +1,7 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getInventoryHistory } from '../../services/api';
-
-interface HistoryEntry {
-  id: number;
-  adjustment_type: string;
-  quantity: number;
-  previous_quantity: number | null;
-  user_name: string | null;
-  reason: string | null;
-  created_at: string;
-}
+import type { InventoryHistoryEntry } from '../../types';
 
 interface Props {
   productId: string;
@@ -19,7 +10,7 @@ interface Props {
 }
 
 export default function StockHistory({ productId, productName, onClose }: Props) {
-  const { data, isLoading, error, refetch } = useQuery<HistoryEntry[]>({
+  const { data, isLoading, error, refetch } = useQuery<InventoryHistoryEntry[]>({
     queryKey: ['inventory-history', productId],
     queryFn: async () => (await getInventoryHistory(productId)).data,
   });

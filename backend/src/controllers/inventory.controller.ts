@@ -49,20 +49,6 @@ function getAllRelatedTerms(word: string): string[] {
   return Array.from(related);
 }
 
-function fuzzyMatch(searchTerm: string, text: string): boolean {
-  const search = searchTerm.toLowerCase();
-  const target = text.toLowerCase();
-  
-  if (target.includes(search)) return true;
-  
-  if (search.length >= 3 && target.length >= 3) {
-    if (target.startsWith(search.substring(0, 3))) return true;
-    if (search.startsWith(target.substring(0, 3))) return true;
-  }
-  
-  return false;
-}
-
 export const getInventory = async (
   req: AuthRequest,
   res: Response
@@ -103,14 +89,14 @@ export const searchInventory = async (
   res: Response
 ): Promise<void> => {
   try {
-    const { query } = req.query;
-    
+    const query = typeof req.query.query === 'string' ? req.query.query : '';
+
     if (!query) {
       res.json({ results: [], suggestion: 'Enter a search term' });
       return;
     }
-    
-    const searchTerm = query.toString().toLowerCase();
+
+    const searchTerm = query.toLowerCase();
     const relatedTerms = getAllRelatedTerms(searchTerm);
     const allTerms = [searchTerm, ...relatedTerms];
     
@@ -258,7 +244,7 @@ export const getInventoryHistory = async (
   res: Response
 ): Promise<void> => {
   try {
-    const { productId } = req.params;
+    const productId = Number(req.params.productId);
     const result = await pool.query(
       `SELECT ih.*, u.name as user_name
        FROM inventory_history ih

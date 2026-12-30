@@ -1,9 +1,22 @@
 #!/bin/bash
+set -euo pipefail
 
-# 1. Setup PostgreSQL
+DB_USER="${DB_USER:-joe}"
+if [ -z "${DB_PASSWORD:-}" ]; then
+  read -rsp "Enter PostgreSQL password for ${DB_USER}: " DB_PASSWORD
+  echo
+fi
+if [ -z "${DB_PASSWORD}" ]; then
+  echo "Error: DB_PASSWORD is required." >&2
+  exit 1
+fi
+
+# 1. Setup PostgreSQL (least-privilege role owning stock_inventory)
 echo "Setting up PostgreSQL..."
-sudo -u postgres psql -c "CREATE USER joe WITH PASSWORD 'password123' SUPERUSER;"
-sudo -u postgres createdb -O joe stock_inventory
+sudo -u postgres psql -v ON_ERROR_STOP=1 -v db_user="${DB_USER}" -v db_password="${DB_PASSWORD}" <<'SQL'
+CREATE ROLE :"db_user" WITH LOGIN PASSWORD :'db_password';
+SQL
+sudo -u postgres createdb -O "${DB_USER}" stock_inventory
 
 # 2. Setup Backend
 echo "Setting up backend..."

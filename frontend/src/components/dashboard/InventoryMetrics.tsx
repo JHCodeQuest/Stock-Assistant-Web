@@ -1,6 +1,5 @@
 import React from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { getInventory } from '../../services/api';
+import { useInventory } from '../../hooks/useInventory';
 import { CardSkeleton } from '../common/Loading';
 import {
   Chart as ChartJS,
@@ -25,25 +24,20 @@ ChartJS.register(
 );
 
 const InventoryMetrics: React.FC = () => {
-  const { data: inventory, isLoading, error, refetch } = useQuery({
-    queryKey: ['inventory'],
-    queryFn: async () => {
-      const response = await getInventory();
-      return response.data;
-    },
+  const { data: inventory, isLoading, error, refetch } = useInventory({
     refetchInterval: 30000,
   });
 
-  const totalProducts = inventory?.length || 0;
-  const lowStockItems = inventory?.filter((item: any) => 
-    item.quantity > 0 && item.quantity <= (item.min_stock_level || 10)
-  ).length || 0;
-  const outOfStockItems = inventory?.filter((item: any) => 
-    item.quantity === 0
-  ).length || 0;
-  const totalValue = inventory?.reduce((sum: number, item: any) => 
-    sum + (item.quantity * (parseFloat(item.unit_price) || 0)), 0
-  ) || 0;
+  const items = inventory ?? [];
+  const totalProducts = items.length;
+  const lowStockItems = items.filter(
+    (item) => item.quantity > 0 && item.quantity <= (item.min_stock_level || 10)
+  ).length;
+  const outOfStockItems = items.filter((item) => item.quantity === 0).length;
+  const totalValue = items.reduce(
+    (sum, item) => sum + item.quantity * (Number(item.unit_price) || 0),
+    0
+  );
 
   const barData = {
     labels: ['Total', 'Low Stock', 'Out of Stock'],
@@ -57,27 +51,21 @@ const InventoryMetrics: React.FC = () => {
     ],
   };
 
+  const categoryTotals = items.reduce<Record<string, number>>((acc, item) => {
+    if (item.category) {
+      acc[item.category] = (acc[item.category] || 0) + item.quantity;
+    }
+    return acc;
+  }, {});
+
   const categoryData = {
-    labels: inventory?.reduce((acc: string[], item: any) => {
-      if (item.category && !acc.includes(item.category)) acc.push(item.category);
-      return acc;
-    }, []) || [],
+    labels: Object.keys(categoryTotals),
     datasets: [
       {
-        data: inventory?.reduce((acc: { [key: string]: number }, item: any) => {
-          if (item.category) {
-            acc[item.category] = (acc[item.category] || 0) + item.quantity;
-          }
-          return acc;
-        }, {}) ? Object.values(inventory.reduce((acc: { [key: string]: number }, item: any) => {
-          if (item.category) {
-            acc[item.category] = (acc[item.category] || 0) + item.quantity;
-          }
-          return acc;
-        }, {})) : [],
+        data: Object.values(categoryTotals),
         backgroundColor: [
-          '#3B82F6', '#10B981', '#F59E0B', '#EF4444', 
-          '#8B5CF6', '#EC4899', '#06B6D4', '#84CC16'
+          '#3B82F6', '#10B981', '#F59E0B', '#EF4444',
+          '#8B5CF6', '#EC4899', '#06B6D4', '#84CC16',
         ],
       },
     ],
@@ -87,7 +75,7 @@ const InventoryMetrics: React.FC = () => {
     return (
       <div className="space-y-4">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map(i => <CardSkeleton key={i} />)}
+          {[1, 2, 3, 4].map((i) => <CardSkeleton key={i} />)}
         </div>
       </div>
     );
@@ -128,15 +116,15 @@ const InventoryMetrics: React.FC = () => {
           <div className="bg-white p-6 rounded-xl shadow-sm">
             <h3 className="text-lg font-semibold mb-4 text-gray-800">Inventory Overview</h3>
             <div className="h-64">
-              <Bar 
-                data={barData} 
-                options={{ 
-                  responsive: true, 
+              <Bar
+                data={barData}
+                options={{
+                  responsive: true,
                   maintainAspectRatio: false,
                   plugins: {
-                    legend: { display: false }
-                  }
-                }} 
+                    legend: { display: false },
+                  },
+                }}
               />
             </div>
           </div>
@@ -144,15 +132,15 @@ const InventoryMetrics: React.FC = () => {
             <h3 className="text-lg font-semibold mb-4 text-gray-800">Stock by Category</h3>
             <div className="h-64">
               {categoryData.labels.length > 0 ? (
-                <Pie 
-                  data={categoryData} 
-                  options={{ 
-                    responsive: true, 
+                <Pie
+                  data={categoryData}
+                  options={{
+                    responsive: true,
                     maintainAspectRatio: false,
                     plugins: {
-                      legend: { position: 'right' }
-                    }
-                  }} 
+                      legend: { position: 'right' },
+                    },
+                  }}
                 />
               ) : (
                 <div className="h-full flex items-center justify-center text-gray-400">

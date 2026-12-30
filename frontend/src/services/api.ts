@@ -1,7 +1,19 @@
 import axios from 'axios';
 import { clearSession } from './session';
-
 import { API_URL, resolveImageUrl } from './urls';
+import type {
+  AddInventoryPayload,
+  AdjustStockPayload,
+  AdjustStockResponse,
+  AuthResponse,
+  DashboardMetrics,
+  InventoryHistoryEntry,
+  InventoryItem,
+  LoginPayload,
+  MatchImageResponse,
+  RegisterPayload,
+  SearchInventoryResponse,
+} from '../types';
 
 const api = axios.create({
   baseURL: API_URL,
@@ -28,48 +40,42 @@ api.interceptors.response.use(
 );
 
 // Auth endpoints
-export const login = (credentials: { email: string; password: string }) =>
-  api.post('/auth/login', credentials);
+export const login = (credentials: LoginPayload) =>
+  api.post<AuthResponse>('/auth/login', credentials);
 
-export const register = (userData: any) => 
-  api.post('/auth/register', userData);
+export const register = (userData: RegisterPayload) =>
+  api.post<AuthResponse>('/auth/register', userData);
 
-export const uploadImage = async (file: File) => {
+export const uploadImage = async (file: File): Promise<string> => {
   const formData = new FormData();
   formData.append('image', file);
-  const response = await api.post('/upload', formData, {
+  const response = await api.post<{ url: string }>('/upload', formData, {
     headers: { 'Content-Type': undefined },
   });
   return resolveImageUrl(response.data.url);
 };
 
 // Inventory endpoints
-export const getInventory = () => api.get('/inventory');
-export const searchInventory = (query: string) => api.get(`/inventory/search?query=${encodeURIComponent(query)}`);
-export const matchImage = (filename: string) => api.post('/inventory/match-image', { filename });
-export const addInventory = (item: {
-  name: string;
-  sku: string;
-  quantity: number;
-  min_stock_level?: number;
-  category?: string;
-  location?: string;
-  image_url?: string;
-  description?: string;
-}) => api.post('/inventory/add', item);
-export const adjustStock = (adjustmentData: {
-  productId: string;
-  adjustmentType: 'add' | 'remove' | 'set';
-  quantity: number;
-  reason: string;
-}) => api.post('/inventory/adjust', adjustmentData);
+export const getInventory = () => api.get<InventoryItem[]>('/inventory');
 
-export const getInventoryHistory = (productId: string) =>
-  api.get(`/inventory/history/${productId}`);
+export const searchInventory = (query: string) =>
+  api.get<SearchInventoryResponse>(`/inventory/search?query=${encodeURIComponent(query)}`);
 
-export const getLowStockItems = () => api.get('/inventory/low-stock');
+export const matchImage = (filename: string) =>
+  api.post<MatchImageResponse>('/inventory/match-image', { filename });
+
+export const addInventory = (item: AddInventoryPayload) =>
+  api.post<InventoryItem>('/inventory/add', item);
+
+export const adjustStock = (adjustmentData: AdjustStockPayload) =>
+  api.post<AdjustStockResponse>('/inventory/adjust', adjustmentData);
+
+export const getInventoryHistory = (productId: string | number) =>
+  api.get<InventoryHistoryEntry[]>(`/inventory/history/${productId}`);
+
+export const getLowStockItems = () => api.get<InventoryItem[]>('/inventory/low-stock');
 
 // Dashboard metrics
-export const getInventoryMetrics = () => api.get('/dashboard/metrics');
+export const getInventoryMetrics = () => api.get<DashboardMetrics>('/dashboard/metrics');
 
 export default api;

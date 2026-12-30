@@ -1,23 +1,21 @@
-import { resolveImageUrl } from '../../services/urls';
-import React, { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { getInventory } from '../../services/api';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { resolveImageUrl } from '../../services/urls';
+import { useInventory } from '../../hooks/useInventory';
+import { useAuth } from '../../context/AuthContext';
 import StockHistory from './StockHistory';
+import StockAdjustmentModal from './StockAdjustmentModal';
 import { TableSkeleton } from '../common/Loading';
+import type { InventoryItem } from '../../types';
 
 type SortField = 'name' | 'sku' | 'category' | 'quantity' | 'location' | 'unit_price';
 type SortDirection = 'asc' | 'desc';
 
 const StockTable: React.FC = () => {
-  const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ['inventory'],
-    queryFn: async () => {
-      const response = await getInventory();
-      return response.data;
-    }
-  });
-  
+  const { data, isLoading, error, refetch, isFetching } = useInventory();
+  const { user } = useAuth();
+  const canAdjustStock = user?.role === 'admin' || user?.role === 'staff';
+
   const [searchTerm, setSearchTerm] = useState('');
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
@@ -26,15 +24,18 @@ const StockTable: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
   const [historyItem, setHistoryItem] = useState<{ id: string; name: string } | null>(null);
+  const [adjustItem, setAdjustItem] = useState<InventoryItem | null>(null);
 
-  const inventory = data || [];
+  const inventory = useMemo(() => data ?? [], [data]);
 
   const categories = useMemo(() => {
-    const cats = new Set(inventory.map((item: any) => item.category).filter(Boolean));
+    const cats = new Set(
+      inventory.map((item) => item.category).filter((cat): cat is string => Boolean(cat))
+    );
     return ['all', ...Array.from(cats).sort()];
   }, [inventory]);
 
-  const getStatusBadge = (item: any) => {
+  const getStatusBadge = (item: InventoryItem) => {
     if (item.quantity === 0) {
       return <span className="px-2 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-700">Out of Stock</span>;
     }
@@ -49,7 +50,7 @@ const StockTable: React.FC = () => {
 
     if (searchTerm) {
       const term = searchTerm.toLowerCase();
-      result = result.filter((item: any) =>
+      result = result.filter((item) =>
         item.name?.toLowerCase().includes(term) ||
         item.sku?.toLowerCase().includes(term) ||
         item.category?.toLowerCase().includes(term) ||
@@ -58,31 +59,36 @@ const StockTable: React.FC = () => {
     }
 
     if (categoryFilter !== 'all') {
-      result = result.filter((item: any) => item.category === categoryFilter);
+      result = result.filter((item) => item.category === categoryFilter);
     }
 
     if (stockFilter !== 'all') {
       if (stockFilter === 'out') {
-        result = result.filter((item: any) => item.quantity === 0);
+        result = result.filter((item) => item.quantity === 0);
       } else if (stockFilter === 'low') {
-        result = result.filter((item: any) => item.quantity > 0 && item.quantity <= (item.min_stock_level || 10));
+        result = result.filter((item) => item.quantity > 0 && item.quantity <= (item.min_stock_level || 10));
       } else if (stockFilter === 'ok') {
-        result = result.filter((item: any) => item.quantity > (item.min_stock_level || 10));
+        result = result.filter((item) => item.quantity > (item.min_stock_level || 10));
       }
     }
 
-    result.sort((a: any, b: any) => {
-      let aVal = a[sortField];
-      let bVal = b[sortField];
-      
+    result.sort((a, b) => {
       if (sortField === 'unit_price') {
-        aVal = parseFloat(aVal) || 0;
-        bVal = parseFloat(bVal) || 0;
+        const aVal = Number(a.unit_price) || 0;
+        const bVal = Number(b.unit_price) || 0;
+        if (aVal < bVal) return sortDirection === 'asc' ? -1 : 1;
+        if (aVal > bVal) return sortDirection === 'asc' ? 1 : -1;
+        return 0;
       }
-      
-      if (typeof aVal === 'string') aVal = aVal.toLowerCase();
-      if (typeof bVal === 'string') bVal = bVal.toLowerCase();
-      
+
+      if (sortField === 'quantity') {
+        if (a.quantity < b.quantity) return sortDirection === 'asc' ? -1 : 1;
+        if (a.quantity > b.quantity) return sortDirection === 'asc' ? 1 : -1;
+        return 0;
+      }
+
+      const aVal = (a[sortField] ?? '').toLowerCase();
+      const bVal = (b[sortField] ?? '').toLowerCase();
       if (aVal < bVal) return sortDirection === 'asc' ? -1 : 1;
       if (aVal > bVal) return sortDirection === 'asc' ? 1 : -1;
       return 0;
@@ -102,7 +108,7 @@ const StockTable: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  React.useEffect(() => {
+  useEffect(() => {
     setCurrentPage(1);
   }, [searchTerm, categoryFilter, stockFilter]);
 
@@ -178,13 +184,13 @@ const StockTable: React.FC = () => {
             onChange={(e) => setSearchTerm(e.target.value)}
             className="px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 w-48"
           />
-          
+
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
             className="px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
-            {categories.map(cat => (
+            {categories.map((cat) => (
               <option key={cat} value={cat}>
                 {cat === 'all' ? 'All Categories' : cat}
               </option>
@@ -203,13 +209,24 @@ const StockTable: React.FC = () => {
           </select>
         </div>
       </div>
-      
-      {historyItem && <StockHistory
-        key={historyItem.id}
-        productId={historyItem.id}
-        productName={historyItem.name}
-        onClose={() => setHistoryItem(null)}
-      />}
+
+      {historyItem && (
+        <StockHistory
+          key={historyItem.id}
+          productId={historyItem.id}
+          productName={historyItem.name}
+          onClose={() => setHistoryItem(null)}
+        />
+      )}
+
+      {adjustItem && (
+        <StockAdjustmentModal
+          productId={adjustItem.id}
+          productName={adjustItem.name}
+          currentStock={adjustItem.quantity}
+          onClose={() => setAdjustItem(null)}
+        />
+      )}
 
       {filteredAndSortedInventory.length === 0 ? (
         <div className="bg-white rounded-lg shadow p-8 text-center">
@@ -255,37 +272,37 @@ const StockTable: React.FC = () => {
               <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
                   <tr>
-                    <th 
+                    <th
                       className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                       onClick={() => handleSort('name')}
                     >
                       Product <SortIcon field="name" />
                     </th>
-                    <th 
+                    <th
                       className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                       onClick={() => handleSort('sku')}
                     >
                       SKU <SortIcon field="sku" />
                     </th>
-                    <th 
+                    <th
                       className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                       onClick={() => handleSort('category')}
                     >
                       Category <SortIcon field="category" />
                     </th>
-                    <th 
+                    <th
                       className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                       onClick={() => handleSort('location')}
                     >
                       Location <SortIcon field="location" />
                     </th>
-                    <th 
+                    <th
                       className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                       onClick={() => handleSort('quantity')}
                     >
                       Quantity <SortIcon field="quantity" />
                     </th>
-                    <th 
+                    <th
                       className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                       onClick={() => handleSort('unit_price')}
                     >
@@ -294,11 +311,13 @@ const StockTable: React.FC = () => {
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                       Status
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">History</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Actions
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-200">
-                  {paginatedInventory.map((item: any, index: number) => (
+                  {paginatedInventory.map((item, index) => (
                     <tr key={item.id} className={`hover:bg-gray-50 transition-colors ${index % 2 === 0 ? 'bg-white' : 'bg-gray-50/30'}`}>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="flex items-center gap-3">
@@ -335,22 +354,37 @@ const StockTable: React.FC = () => {
                         {item.quantity}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                        ${parseFloat(item.unit_price || 0).toFixed(2)}
+                        ${(Number(item.unit_price) || 0).toFixed(2)}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         {getStatusBadge(item)}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <button type="button" aria-label={'View history for ' + item.name}
+                      <td className="px-6 py-4 whitespace-nowrap text-sm space-x-3">
+                        {canAdjustStock && (
+                          <button
+                            type="button"
+                            aria-label={'Adjust stock for ' + item.name}
+                            onClick={() => setAdjustItem(item)}
+                            className="text-indigo-600 hover:underline font-medium"
+                          >
+                            Adjust Stock
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={'View history for ' + item.name}
                           onClick={() => setHistoryItem({ id: String(item.id), name: item.name })}
-                          className="text-blue-600 hover:underline">View history</button>
+                          className="text-blue-600 hover:underline"
+                        >
+                          View history
+                        </button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            
+
             {totalPages > 1 && (
               <div className="flex items-center justify-between px-6 py-4 border-t">
                 <div className="text-sm text-gray-500">
@@ -365,7 +399,7 @@ const StockTable: React.FC = () => {
                     Previous
                   </button>
                   {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                    let pageNum;
+                    let pageNum: number;
                     if (totalPages <= 5) {
                       pageNum = i + 1;
                     } else if (currentPage <= 3) {

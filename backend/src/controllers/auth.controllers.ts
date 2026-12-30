@@ -3,7 +3,11 @@ import { timingSafeEqual } from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import pool from '../config/database';
+import { getJwtSecret, JWT_ALGORITHM } from '../config/jwt';
 import { sendWelcomeEmail } from '../services/email';
+
+// Constant cost-10 bcrypt hash used when a user is not found so login timing is equalized.
+const DUMMY_BCRYPT_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
 
 export const register = async (req: Request, res: Response) => {
   const invite = process.env.REGISTRATION_INVITE_CODE;
@@ -34,8 +38,8 @@ export const register = async (req: Request, res: Response) => {
     
     const token = jwt.sign(
       { id: newUser.id, email: newUser.email },
-      process.env.JWT_SECRET || 'your-secret-key',
-      { expiresIn: '24h' }
+      getJwtSecret(),
+      { algorithm: JWT_ALGORITHM, expiresIn: '24h' }
     );
     
     sendWelcomeEmail(email, newUser.name);
@@ -63,6 +67,7 @@ export const login = async (req: Request, res: Response) => {
     const user = result.rows[0];
     
     if (!user) {
+      await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
       return res.status(401).json({ error: 'Invalid credentials' });
     }
     
@@ -74,8 +79,8 @@ export const login = async (req: Request, res: Response) => {
     
     const token = jwt.sign(
       { id: user.id, email: user.email },
-      process.env.JWT_SECRET || 'your-secret-key',
-      { expiresIn: '24h' }
+      getJwtSecret(),
+      { algorithm: JWT_ALGORITHM, expiresIn: '24h' }
     );
     
     res.json({

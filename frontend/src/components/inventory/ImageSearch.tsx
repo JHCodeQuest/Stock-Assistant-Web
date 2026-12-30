@@ -1,13 +1,13 @@
-import { resolveImageUrl } from '../../services/urls';
 import React, { useState, useEffect, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import type { MobileNet } from '@tensorflow-models/mobilenet';
+import { resolveImageUrl } from '../../services/urls';
+import { loadMobileNet } from '../../services/mobilenet';
+import { useInventory } from '../../hooks/useInventory';
 import InventoryError from '../common/InventoryError';
-import { getInventory } from '../../services/api';
-import * as tf from '@tensorflow/tfjs';
-import * as mobilenet from '@tensorflow-models/mobilenet';
+import type { InventoryItem } from '../../types';
 
-const WAREHOUSE_TERMS: { [key: string]: string[] } = {
-  hardware: ['bolt', 'screw', 'nail', 'rivet', 'washer', 'nut', 'bracket', 'hinge', 'handle', 'lock', ' latch', 'hook', 'clamp'],
+const WAREHOUSE_TERMS: Record<string, string[]> = {
+  hardware: ['bolt', 'screw', 'nail', 'rivet', 'washer', 'nut', 'bracket', 'hinge', 'handle', 'lock', 'latch', 'hook', 'clamp'],
   tools: ['hammer', 'wrench', 'screwdriver', 'pliers', 'drill', 'saw', 'axe', 'file', 'chisel', 'level', 'tape', 'measure'],
   electrical: ['wire', 'cable', 'plug', 'socket', 'switch', 'outlet', 'breaker', 'fuse', 'bulb', 'lamp', 'battery'],
   plumbing: ['pipe', 'tube', 'hose', 'valve', 'faucet', 'tap', 'joint', 'elbow', 'tee', 'connector', 'adapter'],
@@ -20,11 +20,11 @@ const WAREHOUSE_TERMS: { [key: string]: string[] } = {
   office: ['paper', 'pen', 'pencil', 'stapler', 'clip', 'folder', 'binder', 'tape'],
 };
 
-const SYNONYMS: { [key: string]: string[] } = {
+const SYNONYMS: Record<string, string[]> = {
   bolt: ['screw', 'fastener', 'stud', 'rod', 'pole', 'pin', 'rivet', 'tension'],
   screw: ['bolt', 'fastener', 'rivet', 'nail', 'self-tap'],
   pole: ['rod', 'stick', 'post', 'bar', 'shaft', 'staff', 'baton'],
-  rod: ['pole', 'stick', 'bar', 'shaft', 'pole', 'reinforcement'],
+  rod: ['pole', 'stick', 'bar', 'shaft', 'reinforcement'],
   pipe: ['tube', 'cylinder', 'hose', 'conduit', 'pipeline'],
   tube: ['pipe', 'cylinder', 'hose', 'barrel'],
   clamp: ['clip', 'holder', 'bracket', 'grip', 'vice', 'cramp'],
@@ -50,60 +50,61 @@ const SYNONYMS: { [key: string]: string[] } = {
   industrial: ['commercial', 'professional', 'heavy-duty', 'factory'],
 };
 
+interface ScoredInventoryItem extends InventoryItem {
+  matchScore: number;
+}
+
 function expandSearchTerms(terms: string[]): string[] {
   const expanded = new Set<string>();
-  
+
   for (const term of terms) {
-    expanded.add(term.toLowerCase());
-    
+    const normalized = term.toLowerCase();
+    expanded.add(normalized);
+
     for (const [key, values] of Object.entries(SYNONYMS)) {
-      if (key.includes(term) || term.includes(key)) {
+      if (key.includes(normalized) || normalized.includes(key)) {
         expanded.add(key);
-        values.forEach(v => expanded.add(v));
+        values.forEach((v) => expanded.add(v));
       }
-      if (values.includes(term.toLowerCase())) {
+      if (values.includes(normalized)) {
         expanded.add(key);
-        values.forEach(v => expanded.add(v));
+        values.forEach((v) => expanded.add(v));
       }
     }
-    
-    for (const [category, keywords] of Object.entries(WAREHOUSE_TERMS)) {
-      if (keywords.some(k => k.includes(term) || term.includes(k))) {
-        keywords.forEach(k => expanded.add(k));
+
+    for (const keywords of Object.values(WAREHOUSE_TERMS)) {
+      if (keywords.some((k) => k.includes(normalized) || normalized.includes(k))) {
+        keywords.forEach((k) => expanded.add(k));
       }
     }
   }
-  
+
   return Array.from(expanded);
 }
 
-function scoreItem(item: any, searchTerms: string[]): number {
+function scoreItem(item: InventoryItem, searchTerms: string[]): number {
   const itemText = `${item.name} ${item.sku} ${item.description || ''} ${item.category || ''}`.toLowerCase();
   let score = 0;
-  const matchedTerms: string[] = [];
-  
+
   const expandedTerms = expandSearchTerms(searchTerms);
-  
+
   for (const term of expandedTerms) {
     if (item.name.toLowerCase().includes(term)) {
       score += 5;
-      matchedTerms.push(term);
     } else if (item.sku.toLowerCase().includes(term)) {
       score += 3;
-      matchedTerms.push(term);
     } else if (itemText.includes(term)) {
       score += 1;
-      matchedTerms.push(term);
     }
   }
-  
+
   const itemWords = item.name.toLowerCase().split(/[\s\-_]+/);
   for (const word of itemWords) {
-    if (word.length > 3 && expandedTerms.some(t => t.includes(word) || word.includes(t))) {
+    if (word.length > 3 && expandedTerms.some((t) => t.includes(word) || word.includes(t))) {
       score += 2;
     }
   }
-  
+
   return score;
 }
 
@@ -113,55 +114,54 @@ const ImageSearch: React.FC = () => {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isModelLoading, setIsModelLoading] = useState(false);
   const [modelReady, setModelReady] = useState(false);
-  const [matchedItems, setMatchedItems] = useState<any[]>([]);
+  const [matchedItems, setMatchedItems] = useState<ScoredInventoryItem[]>([]);
   const [matchMessage, setMatchMessage] = useState('');
   const [detectedLabels, setDetectedLabels] = useState<string[]>([]);
   const [uploadedFilename, setUploadedFilename] = useState('');
-  const modelRef = useRef<mobilenet.MobileNet | null>(null);
-  const imageRef = useRef<HTMLImageElement | null>(null);
-  
-  const { data: inventory, error: inventoryError, refetch: retryInventory } = useQuery({
-    queryKey: ['inventory'],
-    queryFn: async () => {
-      const response = await getInventory();
-      return response.data;
-    },
-  });
+  const modelRef = useRef<MobileNet | null>(null);
+
+  const { data: inventory, error: inventoryError, refetch: retryInventory } = useInventory();
 
   useEffect(() => {
-    const loadModel = async () => {
+    let cancelled = false;
+    const initModel = async () => {
       try {
         setIsModelLoading(true);
-        await tf.ready();
-        modelRef.current = await mobilenet.load({ version: 2, alpha: 1.0 });
-        setModelReady(true);
-        console.log('AI model loaded successfully');
+        const model = await loadMobileNet();
+        if (!cancelled) {
+          modelRef.current = model;
+          setModelReady(true);
+        }
       } catch (error) {
         console.error('Failed to load AI model:', error);
-        setModelReady(false);
+        if (!cancelled) setModelReady(false);
+      } finally {
+        if (!cancelled) setIsModelLoading(false);
       }
-      setIsModelLoading(false);
     };
-    loadModel();
+    initModel();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const classifyImage = async (imgElement: HTMLImageElement): Promise<string[]> => {
     if (!modelRef.current) return [];
-    
+
     try {
       const predictions = await modelRef.current.classify(imgElement, 5);
       const labels = predictions
-        .filter(p => p.probability > 0.01)
-        .map(p => p.className.toLowerCase())
-        .map(label => label.split(',')[0].trim());
-      
+        .filter((p) => p.probability > 0.01)
+        .map((p) => p.className.toLowerCase())
+        .map((label) => label.split(',')[0].trim());
+
       const searchTerms: string[] = [];
-      labels.forEach(label => {
-        label.split(/[\s\-_]+/).forEach(word => {
+      labels.forEach((label) => {
+        label.split(/[\s\-_]+/).forEach((word) => {
           if (word.length > 2) searchTerms.push(word);
         });
       });
-      
+
       return [...new Set([...labels, ...searchTerms])];
     } catch (error) {
       console.error('Classification error:', error);
@@ -174,53 +174,51 @@ const ImageSearch: React.FC = () => {
     setMatchedItems([]);
     setMatchMessage('');
     setDetectedLabels([]);
-    
+
     try {
       let searchTerms: string[] = [];
-      
+
       if (modelReady && imageData) {
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.src = imageData;
-        
+
         await new Promise<void>((resolve, reject) => {
           img.onload = () => resolve();
           img.onerror = reject;
         });
-        
+
         const labels = await classifyImage(img);
         setDetectedLabels(labels);
         searchTerms = labels;
       }
-      
+
       const filenameTerms = filename
         .replace(/\.[^/.]+$/, '')
         .toLowerCase()
         .split(/[\s\-_]+/)
-        .filter(t => t.length > 2);
-      
+        .filter((t) => t.length > 2);
+
       searchTerms = [...new Set([...searchTerms, ...filenameTerms])];
-      
+
       if (searchTerms.length === 0) {
         setMatchMessage('Could not identify image content. Try a clearer photo.');
         setMatchedItems([]);
         setIsAnalyzing(false);
         return;
       }
-      
-      const expandedTerms = expandSearchTerms(searchTerms);
-      
-      const scoredItems = (inventory || [])
-        .filter((item: any) => item.image_url)
-        .map((item: any) => ({
+
+      const scoredItems: ScoredInventoryItem[] = (inventory || [])
+        .filter((item) => Boolean(item.image_url))
+        .map((item) => ({
           ...item,
           matchScore: scoreItem(item, searchTerms),
         }))
-        .filter((item: any) => item.matchScore > 0)
-        .sort((a: any, b: any) => b.matchScore - a.matchScore);
-      
+        .filter((item) => item.matchScore > 0)
+        .sort((a, b) => b.matchScore - a.matchScore);
+
       setMatchedItems(scoredItems.slice(0, 10));
-      
+
       if (scoredItems.length > 0) {
         setMatchMessage(`Found ${scoredItems.length} item(s) matching your image`);
       } else {
@@ -230,7 +228,7 @@ const ImageSearch: React.FC = () => {
       console.error('Error analyzing image:', error);
       setMatchMessage('Error analyzing image. Try again.');
     }
-    
+
     setIsAnalyzing(false);
   };
 
@@ -240,15 +238,18 @@ const ImageSearch: React.FC = () => {
       setUploadedFilename(file.name);
       const reader = new FileReader();
       reader.onloadend = () => {
-        setUploadedImage(reader.result as string);
-        analyzeImage(reader.result as string, file.name);
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        setUploadedImage(result);
+        analyzeImage(result, file.name);
       };
       reader.readAsDataURL(file);
     }
   };
 
-  const handleSelectItem = (item: any) => {
-    setSelectedImage(resolveImageUrl(item.image_url));
+  const handleSelectItem = (item: InventoryItem) => {
+    if (item.image_url) {
+      setSelectedImage(resolveImageUrl(item.image_url));
+    }
   };
 
   if (inventoryError) return <InventoryError onRetry={() => { retryInventory(); }} />;
@@ -256,26 +257,26 @@ const ImageSearch: React.FC = () => {
   return (
     <div className="p-6">
       <h1 className="text-3xl font-bold mb-6">AI Image Search</h1>
-      
+
       {isModelLoading && (
         <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
           <p className="text-blue-700">🤖 Loading AI model...</p>
         </div>
       )}
-      
+
       {modelReady && (
         <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-6">
           <p className="text-green-700">✅ AI model ready - Smart matching enabled</p>
         </div>
       )}
-      
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white p-6 rounded-lg shadow-md">
           <h2 className="text-xl font-semibold mb-4">1. Upload Your Photo</h2>
           <p className="text-gray-600 mb-4">
             Take a photo of what you're looking for. Our AI will identify it and find matching items.
           </p>
-          
+
           <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-blue-400 transition-colors">
             <input
               type="file"
@@ -287,9 +288,9 @@ const ImageSearch: React.FC = () => {
             <label htmlFor="image-upload" className="cursor-pointer">
               {uploadedImage ? (
                 <div>
-                  <img 
-                    src={uploadedImage} 
-                    alt="Uploaded" 
+                  <img
+                    src={uploadedImage}
+                    alt="Uploaded"
                     className="max-h-64 mx-auto rounded-lg"
                   />
                   <p className="text-sm text-gray-500 mt-2">{uploadedFilename}</p>
@@ -307,7 +308,7 @@ const ImageSearch: React.FC = () => {
 
         <div className="bg-white p-6 rounded-lg shadow-md">
           <h2 className="text-xl font-semibold mb-4">2. AI Analysis</h2>
-          
+
           {isAnalyzing ? (
             <div className="text-center py-8">
               <div className="animate-spin text-4xl mb-4">🤖</div>
@@ -325,7 +326,7 @@ const ImageSearch: React.FC = () => {
               </div>
             </div>
           )}
-          
+
           {matchedItems.length > 0 ? (
             <div className="space-y-4">
               {matchMessage && (
@@ -334,13 +335,13 @@ const ImageSearch: React.FC = () => {
               <p className="text-sm text-gray-500">
                 Click on an item to select it as a reference
               </p>
-              
+
               <div className="space-y-3 mt-4">
-                {matchedItems.map((item, index) => (
-                  <div 
-                    key={item.id} 
+                {matchedItems.map((item) => (
+                  <div
+                    key={item.id}
                     className={`border rounded-lg p-4 cursor-pointer transition-all ${
-                      item.matchScore >= 5 ? 'border-green-500 bg-green-50' : 
+                      item.matchScore >= 5 ? 'border-green-500 bg-green-50' :
                       item.matchScore >= 3 ? 'border-yellow-500 bg-yellow-50' :
                       'border-gray-300 hover:shadow-md'
                     }`}
@@ -378,7 +379,7 @@ const ImageSearch: React.FC = () => {
                           <p className="text-sm text-purple-600 mt-2">📍 Location: {item.location}</p>
                         )}
                         <p className="text-xs text-green-600 mt-1">
-                          Match confidence: {Math.round((item.matchScore / 10) * 100)}%
+                          Match confidence: {Math.min(100, Math.round((item.matchScore / 10) * 100))}%
                         </p>
                       </div>
                     </div>
@@ -402,9 +403,9 @@ const ImageSearch: React.FC = () => {
           <p className="text-green-700 mb-4">
             Show this to the Main Stores team for assistance
           </p>
-          <img 
-            src={selectedImage} 
-            alt="Selected" 
+          <img
+            src={selectedImage}
+            alt="Selected"
             className="max-h-48 rounded-lg border-2 border-green-400"
           />
           <button

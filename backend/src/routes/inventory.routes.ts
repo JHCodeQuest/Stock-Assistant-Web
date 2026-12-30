@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate } from '../middleware/auth';
+import { authenticate, requireRole } from '../middleware/auth';
 import { 
   addInventory,
   getInventory, 
@@ -10,18 +10,27 @@ import {
   getInventoryHistory 
 } from '../controllers/inventory.controller';
 
-import { validateBody, inventoryBody, adjustmentBody, matchImageBody } from '../middleware/validation';
+import {
+  validateBody,
+  validateParams,
+  validateQuery,
+  inventoryBody,
+  adjustmentBody,
+  matchImageBody,
+  productIdParams,
+  searchQuery,
+} from '../middleware/validation';
 
 const router = Router();
 
 router.use(authenticate);
 
-router.post('/add', validateBody(inventoryBody), addInventory);
+router.post('/add', requireRole('admin'), validateBody(inventoryBody), addInventory);
 router.get('/', getInventory);
-router.get('/search', searchInventory);
+router.get('/search', validateQuery(searchQuery), searchInventory);
 router.post('/match-image', validateBody(matchImageBody), matchImage);
-router.post('/adjust', validateBody(adjustmentBody), updateStock);
+router.post('/adjust', requireRole('admin', 'staff'), validateBody(adjustmentBody), updateStock);
 router.get('/low-stock', getLowStockItems);
-router.get('/history/:productId', getInventoryHistory);
+router.get('/history/:productId', validateParams(productIdParams), getInventoryHistory);
 
 export default router;

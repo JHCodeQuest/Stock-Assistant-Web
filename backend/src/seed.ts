@@ -1,13 +1,27 @@
+import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
-import pool from './config/database';
+import pool, { initDatabase } from './config/database';
+
+dotenv.config();
 
 const seed = async () => {
+  if (process.env.NODE_ENV === 'production') {
+    console.error('Refusing to run seed script in production.');
+    process.exit(1);
+  }
+
+  const email = process.env.SEED_USER_EMAIL || 'test@example.com';
+  const password = process.env.SEED_USER_PASSWORD;
+  const name = process.env.SEED_USER_NAME || 'Test User';
+
+  if (!password) {
+    console.error('SEED_USER_PASSWORD environment variable is required to seed a dev user.');
+    process.exit(1);
+  }
+
   try {
     console.log('Seeding database...');
-
-    const email = 'test@example.com';
-    const password = 'password123';
-    const name = 'Test User';
+    await initDatabase();
 
     const existingUser = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
     
@@ -20,7 +34,7 @@ const seed = async () => {
         [email, hashedPassword, name, 'staff']
       );
       
-      console.log(`Test user: ${email} / ${password}`);
+      console.log(`Seeded dev user: ${email}`);
     }
 
     const sampleInventory = [
