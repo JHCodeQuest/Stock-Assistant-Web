@@ -36,11 +36,15 @@ describe('database read failures', () => {
     expect(JSON.stringify(res.body)).not.toContain('private database');
   });
 
-  it.each([1, 2])('dashboard fails when query %i fails after earlier successful counts', async (preceding) => {
+  it.each([0, 1])('dashboard fails when query %i fails after earlier successful queries', async (preceding) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const query = vi.spyOn(pool, 'query');
     query.mockResolvedValueOnce(authUserRow as any);
-    for (let i = 0; i < preceding; i++) query.mockResolvedValueOnce({ rows: [{ count: '0' }] } as any);
+    for (let i = 0; i < preceding; i++) {
+      query.mockResolvedValueOnce({
+        rows: [{ total_products: 0, low_stock_items: 0, out_of_stock_items: 0, total_value: 0 }],
+      } as any);
+    }
     query.mockRejectedValueOnce(new Error('database unavailable'));
     const res = await request(app).get('/api/dashboard/metrics').set('Authorization', inventoryAuthorization());
     expect(res.status).toBe(500);
