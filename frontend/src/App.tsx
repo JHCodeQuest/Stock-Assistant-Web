@@ -1,6 +1,7 @@
 import React, { Suspense } from 'react';
 import { Routes, Route, Link, Navigate, Outlet } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { isDemoMode } from './services/demo';
 import { ToastProvider } from './components/common/ToastProvider';
 import { Spinner } from './components/common/Loading';
 import DashboardPage from './pages/DashboardPage';
@@ -34,9 +35,18 @@ const RouteFallback: React.FC = () => (
 
 const AppShell: React.FC = () => {
   const { user, logout } = useAuth();
+  const devModeActive = Boolean(user) && isDemoMode();
 
   return (
     <div className="min-h-screen bg-gray-100">
+      {devModeActive && (
+        <div
+          role="status"
+          className="bg-amber-50 border-b border-amber-200 text-amber-900 text-sm text-center py-2 px-4"
+        >
+          Developer Mode — Using local sample warehouse data (changes reset on logout).
+        </div>
+      )}
       <nav className="bg-white shadow-sm">
         <div className="max-w-7xl mx-auto px-4">
           <div className="flex justify-between h-16">

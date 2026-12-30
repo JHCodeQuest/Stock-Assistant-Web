@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { login as loginApi } from '../services/api';
+import { startDemoSession } from '../services/demo';
 import { getApiErrorMessage } from '../services/errors';
 import { saveSession } from '../services/session';
 
@@ -64,6 +65,18 @@ const LoginPage: React.FC = () => {
           <p className="mt-4 text-center text-sm">
             Don't have an account? <Link to="/register" className="text-blue-500">Register</Link>
           </p>
+          <div className="mt-6 pt-4 border-t border-gray-200 text-center">
+            <button
+              type="button"
+              onClick={() => {
+                startDemoSession();
+                navigate('/');
+              }}
+              className="w-full py-2 px-3 text-sm font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 transition-colors"
+            >
+              Developer Mode
+            </button>
+          </div>
         </form>
       </div>
     </div>

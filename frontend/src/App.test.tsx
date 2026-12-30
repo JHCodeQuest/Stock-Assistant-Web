@@ -321,6 +321,20 @@ describe('protected routes', () => {
     expect(screen.getByRole('heading', { name: 'AI-Powered Image Search' })).toBeInTheDocument();
   });
 
+  test('Developer Mode on the login page enters local dev session and Logout exits it', async () => {
+    const { user } = renderApp('/login');
+    await user.click(screen.getByRole('button', { name: 'Developer Mode' }));
+
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/Developer Mode/);
+    expect(sessionStorage.getItem('demo_mode')).toBe('true');
+    expect(within(nav()).getByRole('link', { name: 'Developer' })).toBeInTheDocument();
+
+    await user.click(within(nav()).getByRole('button', { name: 'Logout' }));
+    expect(sessionStorage.getItem('demo_mode')).toBeNull();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   test('serves routes under the GitHub Pages basename', () => {
     expect(getRouterBasename('/Stock-Assistant-Web')).toBe('/Stock-Assistant-Web');
     expect(getRouterBasename('/Stock-Assistant-Web/')).toBe('/Stock-Assistant-Web');
