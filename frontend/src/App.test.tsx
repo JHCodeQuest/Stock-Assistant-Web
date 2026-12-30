@@ -308,18 +308,17 @@ describe('protected routes', () => {
     expect(screen.getByRole('link', { name: 'Go to Dashboard' })).toHaveAttribute('href', '/');
   });
 
-  test('Try Live Demo enters demo mode from the landing page and Logout exits it', async () => {
+  test('landing page displays the rolling screenshot carousel without demo login', async () => {
     const { user } = renderApp('/');
-    await user.click(await screen.findByRole('button', { name: 'Try Live Demo' }));
 
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(/Demo Mode/);
-    expect(sessionStorage.getItem('demo_mode')).toBe('true');
-    expect(within(nav()).getByRole('link', { name: 'Demo Manager' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Try Live Demo/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Real-Time Inventory Dashboard' })).toBeInTheDocument();
 
-    await user.click(within(nav()).getByRole('button', { name: 'Logout' }));
-    expect(sessionStorage.getItem('demo_mode')).toBeNull();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next screenshot' }));
+    expect(screen.getByRole('heading', { name: 'Inventory Table & Stock Adjustments' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'View AI-Powered Image Search' }));
+    expect(screen.getByRole('heading', { name: 'AI-Powered Image Search' })).toBeInTheDocument();
   });
 
   test('serves routes under the GitHub Pages basename', () => {

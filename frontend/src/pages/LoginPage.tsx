@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { login as loginApi } from '../services/api';
-import { startDemoSession } from '../services/demo';
 import { getApiErrorMessage } from '../services/errors';
 import { saveSession } from '../services/session';
 
@@ -61,16 +60,6 @@ const LoginPage: React.FC = () => {
             className="w-full bg-blue-500 text-white py-2 rounded-lg hover:bg-blue-600"
           >
             Login
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              startDemoSession();
-              navigate('/');
-            }}
-            className="w-full mt-3 bg-green-600 text-white py-2 rounded-lg hover:bg-green-700"
-          >
-            Try Live Demo
           </button>
           <p className="mt-4 text-center text-sm">
             Don't have an account? <Link to="/register" className="text-blue-500">Register</Link>
